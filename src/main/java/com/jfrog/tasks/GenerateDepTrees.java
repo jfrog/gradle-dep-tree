@@ -32,11 +32,11 @@ import static com.jfrog.GradleDependencyTreeUtils.finalizeUnknownTypes;
 /**
  * Represents the generateDepTrees Gradle task.
  * <p>
- * The task is intentionally NOT cacheable and never up-to-date: it writes the summary file ({@link #OUTPUT_FILE_PROPERTY})
- * from inside the task action. That file is not a declared output and its path is not a task input, so restoring the
- * task from the build cache (or skipping it as up-to-date) would leave the summary file unwritten. In addition, the
- * result depends on data that isn't declared as inputs (settings, version catalogs, dynamic versions, system properties),
- * so a cached result could be stale.
+ * The task is intentionally NOT cacheable. It writes the summary file ({@link #OUTPUT_FILE_PROPERTY}) from inside the
+ * task action, and the summary contains absolute paths, so it can't be restored from the build cache - a cache hit would
+ * skip the action and leave the summary file unwritten. In addition, the result depends on data that isn't declared as
+ * inputs (settings, version catalogs, dynamic versions, system properties), so a cached result could be stale.
+ * The summary file is declared as an output, so the task re-runs if it is missing or its path changes.
  *
  * @author yahavi
  **/
@@ -61,8 +61,6 @@ public class GenerateDepTrees extends DefaultTask {
         // When scanning all build files from the root task, subproject task instances are redundant
         // and would race on the summary file if they also wrote it.
         setImpliesSubProjects(!includeAllBuildFiles);
-        // The summary file is written in the task action and is not a declared output. Always run the action.
-        getOutputs().upToDateWhen(element -> false);
         setOnlyIf(element -> {
             if (System.getProperty(OUTPUT_FILE_PROPERTY) == null) {
                 throw new GradleException("'" + OUTPUT_FILE_PROPERTY + "' system property is mandatory");
@@ -118,6 +116,12 @@ public class GenerateDepTrees extends DefaultTask {
         List<File> outputFiles = new ArrayList<>();
         for (Project project : getRelatedProjects()) {
             outputFiles.add(getProjectOutputFile(project));
+        }
+        String summaryFilePath = System.getProperty(OUTPUT_FILE_PROPERTY);
+        // Same condition as in the task action: only one task instance writes the summary file.
+        boolean writesSummary = getProject() == getProject().getRootProject() || !includeAllBuildFiles;
+        if (writesSummary && summaryFilePath != null && summaryFilePath.indexOf('\0') < 0) {
+            outputFiles.add(new File(summaryFilePath));
         }
         return outputFiles;
     }
