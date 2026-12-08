@@ -94,6 +94,13 @@ public class Utils {
                 assertUpToDate(result);
                 assertOutput(outputFile);
 
+                // Delete the summary file and make sure the task runs again to recreate it, even if the project outputs exist
+                Files.delete(outputFile);
+                result = runGenerateDepTrees(gradleVersion, projectDir, outputFile, includeAllBuildFiles, excludeConfigurationsPattern);
+                assertTrue(result.getTasks().stream().anyMatch(task -> task.getOutcome() == SUCCESS && task.getPath().endsWith("generateDepTrees")),
+                        "generateDepTrees should have run again after the summary file was deleted");
+                assertOutput(outputFile);
+
                 // Make a change in build.gradle file and make sure the cache was invalidated after running generateDepTrees
                 // jfrog-ignore: this is a test
                 Files.write(projectDir.toPath().resolve("build.gradle"), "\n".getBytes(), StandardOpenOption.APPEND);
