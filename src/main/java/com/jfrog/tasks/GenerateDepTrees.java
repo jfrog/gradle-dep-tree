@@ -31,10 +31,15 @@ import static com.jfrog.GradleDependencyTreeUtils.finalizeUnknownTypes;
 
 /**
  * Represents the generateDepTrees Gradle task.
+ * <p>
+ * The task is intentionally NOT cacheable and never up-to-date: it writes the summary file ({@link #OUTPUT_FILE_PROPERTY})
+ * from inside the task action. That file is not a declared output and its path is not a task input, so restoring the
+ * task from the build cache (or skipping it as up-to-date) would leave the summary file unwritten. In addition, the
+ * result depends on data that isn't declared as inputs (settings, version catalogs, dynamic versions, system properties),
+ * so a cached result could be stale.
  *
  * @author yahavi
  **/
-@CacheableTask
 public class GenerateDepTrees extends DefaultTask {
     public static final String OUTPUT_FILE_PROPERTY = "com.jfrog.depsTreeOutputFile";
     public static final String TASK_NAME = "generateDepTrees";
@@ -56,6 +61,8 @@ public class GenerateDepTrees extends DefaultTask {
         // When scanning all build files from the root task, subproject task instances are redundant
         // and would race on the summary file if they also wrote it.
         setImpliesSubProjects(!includeAllBuildFiles);
+        // The summary file is written in the task action and is not a declared output. Always run the action.
+        getOutputs().upToDateWhen(element -> false);
         setOnlyIf(element -> {
             if (System.getProperty(OUTPUT_FILE_PROPERTY) == null) {
                 throw new GradleException("'" + OUTPUT_FILE_PROPERTY + "' system property is mandatory");

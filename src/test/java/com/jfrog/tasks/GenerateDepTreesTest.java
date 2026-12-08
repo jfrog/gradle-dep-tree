@@ -1,10 +1,12 @@
 package com.jfrog.tasks;
 
+import org.gradle.api.tasks.CacheableTask;
 import org.testng.annotations.DataProvider;
 import org.testng.annotations.Test;
 
 import static com.jfrog.tasks.GenerateDepTrees.shouldExcludeConfiguration;
 import static org.testng.Assert.assertEquals;
+import static org.testng.Assert.assertFalse;
 import static org.testng.Assert.expectThrows;
 
 public class GenerateDepTreesTest {
@@ -42,5 +44,14 @@ public class GenerateDepTreesTest {
     public void testInvalidPatternThrows() {
         expectThrows(IllegalArgumentException.class,
                 () -> shouldExcludeConfiguration("implementation", "[invalid"));
+    }
+
+    /**
+     * The task writes the summary file from its action, outside of its declared outputs. Restoring it from the build
+     * cache would skip the action and leave the summary file unwritten.
+     */
+    @Test
+    public void testTaskIsNotCacheable() {
+        assertFalse(GenerateDepTrees.class.isAnnotationPresent(CacheableTask.class));
     }
 }
