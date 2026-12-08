@@ -36,7 +36,8 @@ import static com.jfrog.GradleDependencyTreeUtils.finalizeUnknownTypes;
  * task action, and the summary contains absolute paths, so it can't be restored from the build cache - a cache hit would
  * skip the action and leave the summary file unwritten. In addition, the result depends on data that isn't declared as
  * inputs (settings, version catalogs, dynamic versions, system properties), so a cached result could be stale.
- * The summary file is declared as an output, so the task re-runs if it is missing or its path changes.
+ * The summary file is declared as an output of the root project's task, so the task re-runs if it is missing or its
+ * path changes.
  *
  * @author yahavi
  **/
@@ -117,11 +118,11 @@ public class GenerateDepTrees extends DefaultTask {
         for (Project project : getRelatedProjects()) {
             outputFiles.add(getProjectOutputFile(project));
         }
+        // Only the root project's task declares the summary file, so tasks of different projects never share an output.
+        // Declare the absolute path, the same one the task action resolves against the JVM working directory.
         String summaryFilePath = System.getProperty(OUTPUT_FILE_PROPERTY);
-        // Same condition as in the task action: only one task instance writes the summary file.
-        boolean writesSummary = getProject() == getProject().getRootProject() || !includeAllBuildFiles;
-        if (writesSummary && summaryFilePath != null && summaryFilePath.indexOf('\0') < 0) {
-            outputFiles.add(new File(summaryFilePath));
+        if (getProject() == getProject().getRootProject() && summaryFilePath != null && summaryFilePath.indexOf('\0') < 0) {
+            outputFiles.add(new File(summaryFilePath).getAbsoluteFile());
         }
         return outputFiles;
     }

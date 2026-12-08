@@ -107,6 +107,33 @@ public class Utils {
     }
 
     /**
+     * Make sure the summary file is written even when the Gradle build cache is enabled.
+     * The first run populates the build cache. The second run (after "clean") must execute the task and write a new
+     * summary file, rather than restoring the task from the cache.
+     *
+     * @param gradleVersion - The Gradle version to use
+     * @param projectDir    - The project directory
+     * @throws IOException in case of any I/O error.
+     */
+    static void generateDepTreesWithBuildCache(String gradleVersion, File projectDir) throws IOException {
+        Path firstOutputFile = Files.createTempFile("gradle-deps-tree-test-first", "");
+        Path secondOutputFile = Files.createTempFile("gradle-deps-tree-test-second", "");
+        try {
+            assertSuccess(runGenerateDepTrees(gradleVersion, projectDir, firstOutputFile, false, null, "clean", "--build-cache"));
+            assertOutput(firstOutputFile);
+
+            // Delete the summary file and use a different path to make sure the task action runs again
+            Files.deleteIfExists(secondOutputFile);
+            assertSuccess(runGenerateDepTrees(gradleVersion, projectDir, secondOutputFile, false, null, "clean", "--build-cache"));
+            assertTrue(Files.exists(secondOutputFile));
+            assertOutput(secondOutputFile);
+        } finally {
+            Files.deleteIfExists(firstOutputFile);
+            Files.deleteIfExists(secondOutputFile);
+        }
+    }
+
+    /**
      * Assert a direct child of the root in the results.
      *
      * @param results       - The tree results object
@@ -201,14 +228,14 @@ public class Utils {
      * @return the build results.
      */
     private static BuildResult runGenerateDepTrees(String gradleVersion, File projectDir, Path outputFile,
-                                                   boolean includeAllBuildFiles, String excludeConfigurationsPattern) {
+                                                   boolean includeAllBuildFiles, String excludeConfigurationsPattern, String... extraArgs) {
         // Always pass the pattern property. TestKit withDebug(true) shares the test JVM, so omitting
         // -D after a prior run that set (?i)test would leak into later tests via System.getProperty.
         String pattern = excludeConfigurationsPattern == null ? "" : excludeConfigurationsPattern.trim();
         if (pattern.isEmpty()) {
             System.clearProperty(EXCLUDE_CONFIGURATIONS_PATTERN);
         }
-        List<String> args = new ArrayList<>();
+        List<String> args = new ArrayList<>(Arrays.asList(extraArgs));
         args.add("generateDepTrees");
         args.add("-q");
         args.add("-D" + INCLUDE_ALL_BUILD_FILES + "=" + includeAllBuildFiles);
