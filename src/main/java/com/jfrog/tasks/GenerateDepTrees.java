@@ -31,10 +31,16 @@ import static com.jfrog.GradleDependencyTreeUtils.finalizeUnknownTypes;
 
 /**
  * Represents the generateDepTrees Gradle task.
+ * <p>
+ * The task is intentionally NOT cacheable. It writes the summary file ({@link #OUTPUT_FILE_PROPERTY}) from inside the
+ * task action, and the summary contains absolute paths, so it can't be restored from the build cache - a cache hit would
+ * skip the action and leave the summary file unwritten. In addition, the result depends on data that isn't declared as
+ * inputs (settings, version catalogs, dynamic versions, system properties), so a cached result could be stale.
+ * The task is never considered up-to-date while the summary file is missing, so it re-runs if the file is deleted or
+ * its path changes.
  *
  * @author yahavi
  **/
-@CacheableTask
 public class GenerateDepTrees extends DefaultTask {
     public static final String OUTPUT_FILE_PROPERTY = "com.jfrog.depsTreeOutputFile";
     public static final String TASK_NAME = "generateDepTrees";
@@ -56,6 +62,9 @@ public class GenerateDepTrees extends DefaultTask {
         // When scanning all build files from the root task, subproject task instances are redundant
         // and would race on the summary file if they also wrote it.
         setImpliesSubProjects(!includeAllBuildFiles);
+        // The summary file is written by the task action and is not a declared output (declaring it on several tasks of
+        // the same build would make them share an output). Make sure the action runs if the summary file is missing.
+        getOutputs().upToDateWhen(element -> !writesSummary() || summaryFileExists());
         setOnlyIf(element -> {
             if (System.getProperty(OUTPUT_FILE_PROPERTY) == null) {
                 throw new GradleException("'" + OUTPUT_FILE_PROPERTY + "' system property is mandatory");
@@ -132,9 +141,22 @@ public class GenerateDepTrees extends DefaultTask {
             // Write output to file
             Utils.saveToFileAsJson(getProjectOutputFile(project), results);
         }
-        if (getProject() == getProject().getRootProject() || !includeAllBuildFiles) {
+        if (writesSummary()) {
             writeDepTreeSummary();
         }
+    }
+
+    /**
+     * Only one task instance writes the summary file: the root project's task, or every task when it runs from the
+     * subproject context ({@code includeAllBuildFiles=false}).
+     */
+    private boolean writesSummary() {
+        return getProject() == getProject().getRootProject() || !includeAllBuildFiles;
+    }
+
+    private boolean summaryFileExists() {
+        String outputFilePath = System.getProperty(OUTPUT_FILE_PROPERTY);
+        return outputFilePath == null || new File(outputFilePath).getAbsoluteFile().exists();
     }
 
     private void writeDepTreeSummary() {
