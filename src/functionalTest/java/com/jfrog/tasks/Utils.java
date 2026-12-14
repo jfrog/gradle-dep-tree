@@ -101,6 +101,13 @@ public class Utils {
                         "generateDepTrees should have run again after the summary file was deleted");
                 assertOutput(outputFile);
 
+                // Replace the summary file with an empty one (e.g. a pre-created temp file) and make sure it is rewritten
+                Files.write(outputFile, new byte[0]);
+                result = runGenerateDepTrees(gradleVersion, projectDir, outputFile, includeAllBuildFiles, excludeConfigurationsPattern);
+                assertTrue(result.getTasks().stream().anyMatch(task -> task.getOutcome() == SUCCESS && task.getPath().endsWith("generateDepTrees")),
+                        "generateDepTrees should have run again after the summary file was emptied");
+                assertOutput(outputFile);
+
                 // Make a change in build.gradle file and make sure the cache was invalidated after running generateDepTrees
                 // jfrog-ignore: this is a test
                 Files.write(projectDir.toPath().resolve("build.gradle"), "\n".getBytes(), StandardOpenOption.APPEND);
