@@ -48,6 +48,11 @@ public class BasicProjectTest extends FunctionalTestBase {
     }
 
     @Test(dataProvider = "gradleVersions")
+    public void testBasicProjectWithBuildCache(String gradleVersion) throws IOException {
+        generateDepTreesWithBuildCache(gradleVersion, TEST_DIR);
+    }
+
+    @Test(dataProvider = "gradleVersions")
     public void testBasicProjectExcludeConfigurationsPattern(String gradleVersion) throws IOException {
         generateDepTrees(gradleVersion, false, "(?i)test", Paths.get("."));
         Path outputDir = TEST_DIR.toPath().resolve("build").resolve("gradle-dep-tree");

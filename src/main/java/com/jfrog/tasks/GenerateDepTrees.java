@@ -31,10 +31,12 @@ import static com.jfrog.GradleDependencyTreeUtils.finalizeUnknownTypes;
 
 /**
  * Represents the generateDepTrees Gradle task.
+ * <p>
+ * Not cacheable: the summary file ({@link #OUTPUT_FILE_PROPERTY}) is written by the task action, outside the declared
+ * outputs, so restoring the task from the build cache would skip the action and leave the summary unwritten.
  *
  * @author yahavi
  **/
-@CacheableTask
 public class GenerateDepTrees extends DefaultTask {
     public static final String OUTPUT_FILE_PROPERTY = "com.jfrog.depsTreeOutputFile";
     public static final String TASK_NAME = "generateDepTrees";
@@ -56,6 +58,8 @@ public class GenerateDepTrees extends DefaultTask {
         // When scanning all build files from the root task, subproject task instances are redundant
         // and would race on the summary file if they also wrote it.
         setImpliesSubProjects(!includeAllBuildFiles);
+        // The summary file is not a declared output. Re-run if it is missing, empty or stale.
+        getOutputs().upToDateWhen(element -> !writesSummary() || isSummaryCurrent());
         setOnlyIf(element -> {
             if (System.getProperty(OUTPUT_FILE_PROPERTY) == null) {
                 throw new GradleException("'" + OUTPUT_FILE_PROPERTY + "' system property is mandatory");
@@ -132,9 +136,38 @@ public class GenerateDepTrees extends DefaultTask {
             // Write output to file
             Utils.saveToFileAsJson(getProjectOutputFile(project), results);
         }
-        if (getProject() == getProject().getRootProject() || !includeAllBuildFiles) {
+        if (writesSummary()) {
             writeDepTreeSummary();
         }
+    }
+
+    /**
+     * Only the root project's task writes the summary file, or every task when running from the subproject context
+     * ({@code includeAllBuildFiles=false}).
+     */
+    private boolean writesSummary() {
+        return getProject() == getProject().getRootProject() || !includeAllBuildFiles;
+    }
+
+    /**
+     * @return true if the summary file holds exactly what the task action would write now.
+     */
+    private boolean isSummaryCurrent() {
+        try {
+            File summaryFile = new File(System.getProperty(OUTPUT_FILE_PROPERTY)).getAbsoluteFile();
+            return summaryFile.isFile() && buildSummary(listExistingOutputFiles()).equals(
+                    new String(Files.readAllBytes(summaryFile.toPath()), StandardCharsets.UTF_8));
+        } catch (IOException | GradleException e) {
+            return false;
+        }
+    }
+
+    private String buildSummary(List<File> files) {
+        StringBuilder summary = new StringBuilder();
+        for (File file : files) {
+            summary.append(file.getAbsolutePath()).append(System.lineSeparator());
+        }
+        return summary.toString();
     }
 
     private void writeDepTreeSummary() {
@@ -148,10 +181,7 @@ public class GenerateDepTrees extends DefaultTask {
         }
         File summaryFile = resolveSummaryOutputFile(outputFilePath);
         try (BufferedWriter writer = Files.newBufferedWriter(summaryFile.toPath(), StandardCharsets.UTF_8)) {
-            for (File file : writtenFiles) {
-                writer.append(file.getAbsolutePath()).append(System.lineSeparator());
-            }
-            writer.flush();
+            writer.write(buildSummary(writtenFiles));
         } catch (IOException e) {
             throw new GradleException("File '" + summaryFile + "' is not writable", e);
         }
